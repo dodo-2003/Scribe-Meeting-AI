@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scribe — Self-Hosted Meeting AI · Case Study</title>
+<meta name="description" content="Case study: Scribe — a self-hosted meeting transcription platform. A bot records Google Meet, Whisper transcribes on-server, Claude writes the notes. ~€14/month instead of per-hour SaaS fees.">
+<meta name="theme-color" content="#0e0e0e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #0e0e0e;
+    --card: #161616;
+    --ink: #f4f4f4;
+    --ink-soft: #b9b9b9;
+    --ink-mute: #7a7a7a;
+    --line: #262626;
+    --green: #3fd68c;
+    --card-green-1: #46c483;
+    --card-green-2: #1f7a4d;
+    --card-violet: #6234f5;
+    --card-orange-1: #d96b2f;
+    --card-orange-2: #7a2f14;
+    --card-red-1: #451220;
+    --card-red-2: #200a14;
+    --radius: 18px;
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    letter-spacing: -0.01em;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; }
+
+  /* ─── Header ─── */
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 60px; }
+  .logo {
+    width: 40px; height: 40px;
+    background: #f4f4f4;
+    color: #0e0e0e;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 600; font-size: 16px; letter-spacing: -0.04em;
+    text-decoration: none;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: #1a1a1a;
+    border: 1px solid #2a2a2a;
+    border-radius: 100px;
+    padding: 9px 16px;
+    font-size: 12px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .pill:hover { background: #242424; border-color: #3a3a3a; }
+
+  /* ─── Hero ─── */
+  .hero { position: relative; padding: 30px 0 70px; min-height: 300px; }
+  .hero-photo {
+    position: absolute;
+    top: -30px; right: -20px;
+    width: 300px; height: 360px;
+    object-fit: cover;
+    object-position: 30% 40%;
+    filter: grayscale(1) brightness(0.45) contrast(1.25);
+    -webkit-mask-image: radial-gradient(ellipse 62% 58% at 55% 40%, rgba(0,0,0,0.85), transparent 64%);
+    mask-image: radial-gradient(ellipse 62% 58% at 55% 40%, rgba(0,0,0,0.85), transparent 64%);
+    pointer-events: none;
+  }
+  .status {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; color: var(--ink-mute);
+    margin-bottom: 26px;
+  }
+  .status i {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px rgba(63, 214, 140, 0.8);
+    animation: statusPulse 2.2s ease-in-out infinite;
+  }
+  @keyframes statusPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  h1 {
+    font-size: clamp(34px, 6vw, 48px);
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    line-height: 1.08;
+    margin-bottom: 20px;
+    position: relative; z-index: 1;
+  }
+  h1 strong { font-weight: 500; }
+  .hero-sub {
+    font-size: 13px;
+    color: var(--ink-soft);
+    max-width: 380px;
+    position: relative; z-index: 1;
+  }
+  .hero-meta { margin-top: 18px; font-size: 11px; color: var(--ink-mute); position: relative; z-index: 1; }
+
+  /* ─── Bento grid ─── */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 16px; }
+  .cell { display: flex; flex-direction: column; }
+  .cell.wide { grid-column: 1 / -1; }
+  .card {
+    border-radius: var(--radius);
+    overflow: hidden;
+    position: relative;
+    aspect-ratio: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .cell.wide .card { aspect-ratio: auto; height: 210px; }
+  .cell:hover .card { transform: translateY(-5px); }
+  .card-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 4px 0;
+  }
+  .card-title { font-size: 12.5px; font-weight: 500; }
+  .card-cat { font-size: 10.5px; color: var(--ink-mute); margin-top: 2px; }
+  .card-btn {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: #1a1a1a; border: 1px solid #2a2a2a;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--ink); font-size: 13px;
+    flex-shrink: 0;
+    transition: background 0.2s, transform 0.3s;
+    text-decoration: none;
+  }
+  .cell:hover .card-btn { background: #2a2a2a; transform: rotate(45deg); }
+
+  /* Card 1 — green: live transcription */
+  .card.green { background: linear-gradient(160deg, var(--card-green-1), var(--card-green-2)); }
+  .transcript {
+    width: 82%;
+    background: rgba(0, 0, 0, 0.35);
+    border-radius: 12px;
+    padding: 16px 16px 14px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, 0.92);
+    min-height: 150px;
+  }
+  .transcript .spk { color: rgba(255, 255, 255, 0.55); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .transcript .caret { display: inline-block; width: 6px; height: 12px; background: #fff; vertical-align: -2px; animation: blink 0.9s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .notes-chips { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 9.5px; padding: 4px 9px; border-radius: 100px;
+    background: rgba(255, 255, 255, 0.16); color: #fff;
+    opacity: 0; transform: translateY(6px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+  }
+  .chip.on { opacity: 1; transform: none; }
+
+  /* Card 2 — violet: meet bot */
+  .card.violet { background: var(--card-violet); }
+  .meet {
+    width: 78%;
+    background: rgba(0, 0, 0, 0.4);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .meet-bar { display: flex; gap: 5px; margin-bottom: 10px; }
+  .meet-bar i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.25); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile {
+    aspect-ratio: 4 / 3; border-radius: 8px;
+    background: rgba(255, 255, 255, 0.12);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; color: rgba(255, 255, 255, 0.85);
+    position: relative;
+  }
+  .tile.bot { outline: 1.5px solid rgba(255, 255, 255, 0.7); }
+  .tile .rec {
+    position: absolute; top: 6px; right: 7px;
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #ff4b4b;
+    animation: statusPulse 1.4s ease-in-out infinite;
+  }
+  .meet-toast {
+    margin-top: 10px; font-size: 9.5px;
+    color: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 100px; padding: 5px 10px;
+    display: inline-block;
+  }
+
+  /* Card 3 — orange: economics */
+  .card.orange { background: linear-gradient(160deg, var(--card-orange-1), var(--card-orange-2)); }
+  .econ { width: 78%; }
+  .econ .row { margin-bottom: 16px; }
+  .econ .lab { font-size: 10px; color: rgba(255, 255, 255, 0.75); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .econ .lab b { color: #fff; font-weight: 600; }
+  .econ .track { height: 14px; background: rgba(0, 0, 0, 0.28); border-radius: 100px; overflow: hidden; }
+  .econ .fill { height: 100%; width: 0; background: rgba(255, 255, 255, 0.92); border-radius: 100px; transition: width 1.2s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .econ .note { font-size: 9px; color: rgba(255, 255, 255, 0.6); margin-top: 4px; }
+
+  /* Card 4 — dark red: typographic pipeline */
+  .card.red { background: linear-gradient(150deg, var(--card-red-1), var(--card-red-2)); align-items: flex-start; }
+  .pipe { padding: 26px 24px; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+  .pipe .vol { font-size: 10px; letter-spacing: 0.14em; color: rgba(255, 255, 255, 0.55); }
+  .pipe .big { font-size: clamp(22px, 4.4vw, 34px); font-weight: 600; line-height: 1.12; letter-spacing: -0.01em; color: #fff; }
+  .pipe .big span { display: block; color: rgba(255, 255, 255, 0.45); }
+  .pipe .yr { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+
+  /* Card 5 — wide gradient: stack marquee */
+  .card.strip { background: linear-gradient(120deg, #2c1147, #451220 60%, #6e1f2e); }
+  .marquee { width: 100%; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+  .marquee-track { display: flex; gap: 56px; width: max-content; animation: scroll 26s linear infinite; }
+  .marquee span { font-size: 17px; font-weight: 600; color: rgba(255, 255, 255, 0.85); white-space: nowrap; letter-spacing: -0.01em; }
+  @keyframes scroll { to { transform: translateX(-50%); } }
+
+  /* ─── Sections ─── */
+  section.block { margin-top: 90px; }
+  .sec-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--ink-mute); margin-bottom: 28px; }
+
+  /* Mind map */
+  .map-wrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .map-wrap svg { width: 100%; height: auto; display: block; }
+  .mm-line { stroke: #3a3a3a; stroke-width: 1; }
+  .mm-node { fill: #1d1d1d; stroke: #3a3a3a; stroke-width: 1; }
+  .mm-node.center { fill: #f4f4f4; stroke: none; }
+  .mm-label { font-family: Inter, sans-serif; font-size: 11px; fill: #e8e8e8; }
+  .mm-label.center { fill: #0e0e0e; font-weight: 600; }
+  .mm-cap { font-family: Inter, sans-serif; font-size: 8.5px; fill: #7a7a7a; }
+  .mm-dot { fill: var(--green); }
+  .map-caption { font-size: 10.5px; color: var(--ink-mute); margin-top: 14px; }
+
+  /* Stats */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 20px 18px;
+  }
+  .stat .n { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; }
+  .stat .l { font-size: 10.5px; color: var(--ink-mute); margin-top: 6px; line-height: 1.45; }
+  .stat .n em { font-style: normal; color: var(--green); }
+
+  /* How it worked rows */
+  .steps { border-top: 1px solid var(--line); }
+  .step { border-bottom: 1px solid var(--line); padding: 20px 4px; display: grid; grid-template-columns: 30px 180px 1fr; gap: 18px; }
+  .step .n { font-size: 11px; color: var(--ink-mute); padding-top: 2px; }
+  .step h3 { font-size: 13.5px; font-weight: 500; }
+  .step p { font-size: 12.5px; color: var(--ink-soft); }
+
+  /* Builder / CTA */
+  .builder { margin-top: 90px; display: grid; grid-template-columns: 60px 1fr; gap: 20px; align-items: center; }
+  .builder img { width: 60px; height: 74px; object-fit: cover; object-position: 32% 58%; border-radius: 10px; filter: grayscale(0.6) brightness(0.85); display: block; }
+  .builder p { font-size: 12.5px; color: var(--ink-soft); max-width: 500px; }
+  .builder a { color: var(--ink); }
+  .cta { margin-top: 70px; text-align: center; padding: 50px 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+  .cta h2 { font-size: 26px; font-weight: 400; letter-spacing: -0.02em; margin-bottom: 20px; }
+  footer { margin-top: 60px; display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-mute); }
+  footer a { color: var(--ink-soft); text-decoration: none; }
+  footer a:hover { color: var(--ink); }
+
+  /* Reveal */
+  .rv { opacity: 0; transform: translateY(16px); transition: opacity 0.7s ease, transform 0.7s ease; }
+  .rv.on { opacity: 1; transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rv { opacity: 1; transform: none; transition: none; }
+    .status i, .tile .rec, .transcript .caret { animation: none; }
+    .marquee-track { animation: none; }
+    .econ .fill, .chip { transition: none; }
+    .cell:hover .card { transform: none; }
+  }
+
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; }
+    .hero-photo { width: 220px; height: 270px; right: -30px; opacity: 0.75; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .step { grid-template-columns: 30px 1fr; }
+    .step p { grid-column: 2; }
+    .cell.wide .card { height: 160px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <a class="logo" href="#">tj</a>
+    <a class="pill" href="mailto:tajammuliqbal2010@gmail.com">✉ tajammuliqbal2010@gmail.com</a>
+  </header>
+
+  <section class="hero">
+    <img class="hero-photo" src="tajammul.jpg" alt="">
+    <div class="status"><i></i>Case study — built &amp; delivered 2026</div>
+    <h1><strong>Scribe</strong> — meeting notes,<br>without the SaaS bill.</h1>
+    <p class="hero-sub">A self-hosted, Fathom-style meeting platform I built for a US client: a bot records Google Meet, Whisper transcribes on our own server, and Claude writes the notes — for about €14 a month, total.</p>
+    <div class="hero-meta">Client: US medical billing company (name withheld) · Role: full-stack product engineer</div>
+  </section>
+
+  <div class="grid">
+    <div class="cell rv">
+      <div class="card green">
+        <div class="transcript" id="transcript">
+          <div class="spk">Speaker 1 · 00:14</div>
+          <div id="type-target">&nbsp;</div>
+          <div class="notes-chips" id="chips">
+            <span class="chip">✓ Summary</span>
+            <span class="chip">✓ 3 action items</span>
+            <span class="chip">✓ Key points</span>
+          </div>
+        </div>
+      </div>
+      <div class="card-row">
+        <div><div class="card-title">Live transcription</div><div class="card-cat">self-hosted faster-whisper · Claude notes</div></div>
+        <a class="card-btn" href="#map-sec">→</a>
+      </div>
+    </div>
+
+    <div class="cell rv">
+      <div class="card violet">
+        <div class="meet">
+          <div class="meet-bar"><i></i><i></i><i></i></div>
+          <div class="tiles">
+            <div class="tile">You</div>
+            <div class="tile">Client</div>
+            <div class="tile">Sales</div>
+            <div class="tile bot">Scribe<span class="rec"></span></div>
+          </div>
+          <div class="meet-toast">● Scribe joined the meeting</div>
+        </div>
+      </div>
+      <div class="card-row">
+        <div><div class="card-title">The Meet bot</div><div class="card-cat">Playwright · headless Chromium · $0 self-built</div></div>
+        <a class="card-btn" href="#map-sec">→</a>
+      </div>
+    </div>
+
+    <div class="cell rv">
+      <div class="card orange">
+        <div class="econ" id="econ">
+          <div class="row">
+            <div class="lab"><span>SaaS bot APIs — 100 meeting-hrs</span><b>$70–100</b></div>
+            <div class="track"><div class="fill" data-w="100%"></div></div>
+            <div class="note">$0.70–1.00 per recorded hour</div>
+          </div>
+          <div class="row">
+            <div class="lab"><span>Scribe — everything, flat</span><b>~€14</b></div>
+            <div class="track"><div class="fill" data-w="15%"></div></div>
+            <div class="note">one VPS runs bot, Whisper, API and apps</div>
+          </div>
+        </div>
+      </div>
+      <div class="card-row">
+        <div><div class="card-title">The economics</div><div class="card-cat">flat hosting vs per-hour billing</div></div>
+        <a class="card-btn" href="#stats-sec">→</a>
+      </div>
+    </div>
+
+    <div class="cell rv">
+      <div class="card red">
+        <div class="pipe">
+          <div class="vol">VOL 01 — PIPELINE</div>
+          <div class="big">RECORD<span>TRANSCRIBE</span>SUMMARIZE<span>SHIP</span></div>
+          <div class="yr">2026</div>
+        </div>
+      </div>
+      <div class="card-row">
+        <div><div class="card-title">Four stages</div><div class="card-cat">meeting to notes, unattended</div></div>
+        <a class="card-btn" href="#steps-sec">→</a>
+      </div>
+    </div>
+
+    <div class="cell wide rv">
+      <div class="card strip">
+        <div class="marquee">
+          <div class="marquee-track">
+            <span>FastAPI</span><span>faster-whisper</span><span>Claude</span><span>Redis / RQ</span><span>Playwright</span><span>PostgreSQL 16</span><span>React</span><span>Flutter</span><span>Docker</span><span>Nginx</span>
+            <span>FastAPI</span><span>faster-whisper</span><span>Claude</span><span>Redis / RQ</span><span>Playwright</span><span>PostgreSQL 16</span><span>React</span><span>Flutter</span><span>Docker</span><span>Nginx</span>
+          </div>
+        </div>
+      </div>
+      <div class="card-row">
+        <div><div class="card-title">The stack</div><div class="card-cat">everything self-hosted on one VPS</div></div>
+        <a class="card-btn" href="#steps-sec">→</a>
+      </div>
+    </div>
+  </div>
+
+  <section class="block rv" id="map-sec">
+    <div class="sec-head">How it works — the system, mapped</div>
+    <div class="map-wrap">
+      <svg viewBox="0 0 700 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Scribe architecture mind map">
+        <!-- branches -->
+        <path class="mm-line mm-draw" d="M 350 165 L 138 66" fill="none"/>
+        <path class="mm-line mm-draw" d="M 350 165 L 138 165" fill="none"/>
+        <path class="mm-line mm-draw" d="M 350 165 L 138 264" fill="none"/>
+        <path class="mm-line mm-draw" d="M 350 165 L 562 66" fill="none"/>
+        <path class="mm-line mm-draw" d="M 350 165 L 562 165" fill="none"/>
+        <path class="mm-line mm-draw" d="M 350 165 L 562 264" fill="none"/>
+        <!-- center -->
+        <rect class="mm-node center" x="302" y="143" width="96" height="44" rx="22"/>
+        <text class="mm-label center" x="350" y="170" text-anchor="middle">Scribe</text>
+        <!-- left nodes -->
+        <rect class="mm-node" x="30" y="44" width="216" height="44" rx="12"/>
+        <circle class="mm-dot" cx="52" cy="66" r="3"/>
+        <text class="mm-label" x="66" y="63">Meet bot joins the call</text>
+        <text class="mm-cap" x="66" y="77">Playwright · Chromium · PulseAudio</text>
+        <rect class="mm-node" x="30" y="143" width="216" height="44" rx="12"/>
+        <circle class="mm-dot" cx="52" cy="165" r="3"/>
+        <text class="mm-label" x="66" y="162">Audio captured in Docker</text>
+        <text class="mm-cap" x="66" y="176">no third-party recorder involved</text>
+        <rect class="mm-node" x="30" y="242" width="216" height="44" rx="12"/>
+        <circle class="mm-dot" cx="52" cy="264" r="3"/>
+        <text class="mm-label" x="66" y="261">Whisper transcribes on-server</text>
+        <text class="mm-cap" x="66" y="275">faster-whisper · Redis/RQ queue</text>
+        <!-- right nodes -->
+        <rect class="mm-node" x="454" y="44" width="216" height="44" rx="12"/>
+        <circle class="mm-dot" cx="476" cy="66" r="3"/>
+        <text class="mm-label" x="490" y="63">Claude writes the notes</text>
+        <text class="mm-cap" x="490" y="77">summary · action items · key points</text>
+        <rect class="mm-node" x="454" y="143" width="216" height="44" rx="12"/>
+        <circle class="mm-dot" cx="476" cy="165" r="3"/>
+        <text class="mm-label" x="490" y="162">Stored in PostgreSQL 16</text>
+        <text class="mm-cap" x="490" y="176">transcripts, notes, users — JWT auth</text>
+        <rect class="mm-node" x="454" y="242" width="216" height="44" rx="12"/>
+        <circle class="mm-dot" cx="476" cy="264" r="3"/>
+        <text class="mm-label" x="490" y="261">Served to web + Android</text>
+        <text class="mm-cap" x="490" y="275">React dashboard · Flutter app</text>
+      </svg>
+      <div class="map-caption">Every stage runs on infrastructure the client owns — nothing leaves their server except the Claude notes call.</div>
+    </div>
+  </section>
+
+  <section class="block rv" id="stats-sec">
+    <div class="sec-head">The numbers</div>
+    <div class="stats">
+      <div class="stat"><div class="n"><em>€14</em>/mo</div><div class="l">total hosting — bot, Whisper, API, database and both apps</div></div>
+      <div class="stat"><div class="n">$0.01–0.03</div><div class="l">AI cost per meeting's notes (Claude)</div></div>
+      <div class="stat"><div class="n">$0</div><div class="l">recording bot — self-built vs $0.70–1.00/hr commercial APIs</div></div>
+      <div class="stat"><div class="n">2</div><div class="l">clients shipped — React web dashboard + Flutter Android app</div></div>
+    </div>
+  </section>
+
+  <section class="block rv" id="steps-sec">
+    <div class="sec-head">Build notes</div>
+    <div class="steps">
+      <div class="step">
+        <div class="n">01</div>
+        <h3>The bot nobody sells you</h3>
+        <p>Commercial meeting-bot APIs charge $0.70–1.00 per recorded hour. I built one instead: Playwright drives headless Chromium into the Meet call inside Docker, PulseAudio captures the room audio. Cost: the electricity.</p>
+      </div>
+      <div class="step">
+        <div class="n">02</div>
+        <h3>Transcription that stays home</h3>
+        <p>faster-whisper runs on the client&rsquo;s own VPS behind a Redis/RQ worker queue — meeting audio never goes to a third-party transcription service.</p>
+      </div>
+      <div class="step">
+        <div class="n">03</div>
+        <h3>Notes people read</h3>
+        <p>Claude turns each transcript into a summary, action items and key points — a few cents per meeting — delivered to a React dashboard and a Flutter Android app behind JWT auth.</p>
+      </div>
+      <div class="step">
+        <div class="n">04</div>
+        <h3>One VPS, everything</h3>
+        <p>FastAPI, workers, PostgreSQL 16 and both frontends ship as one Docker Compose stack on a ~€14/month server — documented so the client&rsquo;s team runs it themselves.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="builder rv">
+    <img src="tajammul.jpg" alt="Tajammul Iqbal">
+    <p>Built by <strong>Tajammul Iqbal</strong> — AI &amp; automation engineer. Voice agents, LLM pipelines and self-hosted AI systems. <a href="https://dodo-2003.github.io/portfolio/" target="_blank" rel="noopener">See all work →</a></p>
+  </div>
+
+  <div class="cta rv" id="contact">
+    <h2>Want your meetings to write their own notes?</h2>
+    <a class="pill" href="mailto:tajammuliqbal2010@gmail.com">✉ tajammuliqbal2010@gmail.com</a>
+  </div>
+
+  <footer>
+    <span>Tajammul Iqbal — 2026</span>
+    <a href="https://dodo-2003.github.io/portfolio/" target="_blank" rel="noopener">Full portfolio →</a>
+  </footer>
+
+</div>
+
+<script>
+(() => {
+  const rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* Reveal on scroll */
+  const targets = document.querySelectorAll('.rv');
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      e.target.classList.add('on');
+      if (e.target.querySelector('#econ')) {
+        e.target.querySelectorAll('.fill').forEach((f, i) => setTimeout(() => { f.style.width = f.dataset.w; }, rm ? 0 : 200 + i * 250));
+      }
+      io.unobserve(e.target);
+    });
+  }, { threshold: 0.1 });
+  targets.forEach(el => io.observe(el));
+
+  /* Typing transcription loop */
+  const target = document.getElementById('type-target');
+  const chips = document.querySelectorAll('.chip');
+  const line = "…so let's lock the Q3 rollout for the 15th, and Sarah owns the client checklist. Anything else before we wrap?";
+  if (target) {
+    if (rm) {
+      target.textContent = line;
+      chips.forEach(c => c.classList.add('on'));
+    } else {
+      let i = 0, phase = 'type';
+      const caret = '<span class="caret"></span>';
+      function tick() {
+        if (phase === 'type') {
+          i++;
+          target.innerHTML = line.slice(0, i) + caret;
+          if (i >= line.length) {
+            phase = 'chips';
+            chips.forEach((c, j) => setTimeout(() => c.classList.add('on'), 400 + j * 350));
+            setTimeout(() => { phase = 'reset'; tick(); }, 4200);
+            return;
+          }
+          setTimeout(tick, 34 + Math.random() * 40);
+        } else if (phase === 'reset') {
+          chips.forEach(c => c.classList.remove('on'));
+          i = 0; phase = 'type';
+          setTimeout(tick, 700);
+        }
+      }
+      tick();
+    }
+  }
+})();
+</script>
+</body>
+</html>
